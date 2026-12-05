@@ -12,8 +12,16 @@ BorderSurface {
   readonly property string icon: weather && weather.label !== "" ? weather.label : "󰖐"
   readonly property string temperature: weather && weather.reportTempNum !== ""
     ? weather.reportTempNum + weather.tempUnit : "--°"
-  readonly property string location: weather && weather.reportLocation !== ""
-    ? weather.reportLocation : "Weather"
+  readonly property string location: {
+    var loc = weather && weather.reportLocation !== "" ? weather.reportLocation : ""
+    if (loc !== "" && !isNaN(parseFloat(loc))) {
+      var area = weather && weather.areaInfo
+      if (area && area.areaName && area.areaName[0])
+        return String(area.areaName[0].value || "Weather")
+      return "Weather"
+    }
+    return loc !== "" ? loc : "Weather"
+  }
   readonly property string condition: {
     var current = weather ? weather.current : null
     if (current && current.weatherDesc && current.weatherDesc.length > 0)
@@ -175,7 +183,7 @@ BorderSurface {
 
                 Text {
                   text: root.weather
-                    ? root.weather.bareTempForDay(modelData, "max") + "°"
+                    ? root.weather.bareTempForDay(modelData, "max") + root.weather.tempUnit.replace("°", "")
                     : "--°"
                   color: root.bar.foreground
                   font.family: root.bar.fontFamily
@@ -185,7 +193,7 @@ BorderSurface {
 
                 Text {
                   text: root.weather
-                    ? root.weather.bareTempForDay(modelData, "min") + "°"
+                    ? root.weather.bareTempForDay(modelData, "min") + root.weather.tempUnit.replace("°", "")
                     : "--°"
                   color: Qt.darker(root.bar.foreground, 1.45)
                   font.family: root.bar.fontFamily

@@ -1,7 +1,10 @@
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import qs.Commons
 import qs.Ui
+import "Model.js" as Model
+import "Strings.js" as Strings
 
 BarWidget {
   id: root
@@ -22,6 +25,39 @@ BarWidget {
   property bool opened: false
   property date now: new Date()
   property bool popoutSwitchClosing: false
+
+  property var eventDoc: null
+  property bool eventVersionMismatch: false
+  readonly property var hiddenCalendars: {
+    var stored = setting("hiddenCalendars", [])
+    return Array.isArray(stored) ? stored : []
+  }
+  readonly property var visibleEvents: Model.visibleEvents(eventDoc ? eventDoc.events : [], hiddenCalendars, {
+    hideWorkingLocation: setting("showWorkingLocation", false) !== true,
+    hideDeclined: setting("hideDeclined", false) === true
+  })
+  readonly property var recentlyFired: reminders.recentlyFired
+
+  function applyEvents(raw) {
+    var read = Model.parseEventsDocument(raw)
+    root.eventDoc = read.doc
+    root.eventVersionMismatch = read.mismatch
+  }
+
+  function primaryWidget() {
+    var widgets = bar && typeof bar.moduleWidgets === "function" ? bar.moduleWidgets(moduleName) : []
+    return widgets.length > 0 && widgets[0] ? widgets[0] : root
+  }
+
+  function canSnooze(event, nowMs) {
+    return reminders.canSnooze(event, nowMs)
+  }
+
+  function snooze(event, minutes) {
+    var primary = primaryWidget()
+    if (primary !== root && primary.snooze) primary.snooze(event, minutes)
+    else reminders.snooze(event, minutes)
+  }
 
   function open() { opened = true }
   function close() { opened = false }
@@ -48,26 +84,58 @@ BarWidget {
   }
 
   function barLabel() {
-    var clock = Qt.formatDateTime(now, "ddd HH:mm")
+    var day = Qt.formatDateTime(now, "dddd, d MMMM")
+    var time = Qt.formatDateTime(now, "h:mm:ss AP")
     var weather = weatherIcon + (weatherTemp !== "" ? " " + weatherTemp : "")
-    var media = hasMedia ? playIcon + " " + shortText(mediaTitle, 18) : ""
     if (vertical) return weatherIcon
-    return clock + "  ·  " + weather + (media !== "" ? "  ·  " + media : "")
+    return day + "  ·  " + time + "  ·  " + weather
   }
 
   function injectWeather() {
     var target = weatherLoader.item
     if (!target) return
     if ("bar" in target) target.bar = root.bar
-    if ("settings" in target) target.settings = ({})
+    // Omarchy weather defaults to Fahrenheit for en_US; force metric (°C).
+    // Override via shell.json: { "id": "celestune-bar", "unit": "imperial" }
+    if ("settings" in target) target.settings = ({ unit: setting("unit", "metric") })
     if ("anchorItem" in target) target.anchorItem = pill
     if ("hostWidget" in target) target.hostWidget = root
   }
 
   onBarChanged: injectWeather()
 
+  FileView {
+    id: eventsFile
+    path: (Quickshell.env("HOME") || "") + "/.local/state/omarchy/calendar-events.json"
+    watchChanges: true
+    printErrors: false
+    onLoaded: root.applyEvents(text())
+    onLoadFailed: root.applyEvents("")
+    onFileChanged: reload()
+  }
+
+  Reminders {
+    id: reminders
+    events: root.visibleEvents
+    enabled: root.setting("reminders", true) !== false
+    details: root.setting("reminderDetails", false) === true
+    language: Strings.resolveLanguage(root.setting("language", "auto"), Qt.locale().name)
+    timeFormat: String(root.setting("eventTimeFormat", "HH:mm") || "HH:mm")
+    isLeader: function() { return root.primaryWidget() === root }
+  }
+
+  IpcHandler {
+    target: "celestune-bar"
+
+    function open(): void { root.open() }
+    function close(): void { root.close() }
+    function show(): void { root.open() }
+    function hide(): void { root.close() }
+    function toggle(): void { root.togglePanel() }
+  }
+
   Timer {
-    interval: 30000
+    interval: 1000
     repeat: true
     running: true
     triggeredOnStart: true
@@ -153,13 +221,14 @@ BarWidget {
     owner: root
     open: root.opened
     centerOnBar: true
-    contentWidth: popup.fittedContentWidth(Style.space(760))
+    contentWidth: popup.fittedContentWidth(dashboard.implicitWidth)
     contentHeight: popup.fittedContentHeight(dashboard.implicitHeight)
 
     Dashboard {
       id: dashboard
       anchors.fill: parent
       bar: root.bar
+      hostWidget: root
       weather: root.weatherPanel
       mediaService: root.mediaService
       now: root.now

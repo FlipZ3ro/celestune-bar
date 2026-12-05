@@ -1,0 +1,9 @@
+Calendar logic in this plugin (Model.js, Strings.js, Lunar.js, QuickAddParser.js,
+QuickAddWords.js, vendor/Calendariale.js, Reminders.qml, the agenda/event QML
+components, and sync/) is MIT licensed, copied from tmn73.calendar.
+
+Copyright (c) 2026 tmn73
+Copyright (c) Omarchy contributors (portions derived from the built-in clock plugin)
+
+See LICENSE.MIT and vendor/calendariale.LICENSE.
+The Celestune Bar plugin as a whole remains GNU GPL v3.0 only.
